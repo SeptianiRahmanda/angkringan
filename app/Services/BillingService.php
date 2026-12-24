@@ -27,6 +27,20 @@ class BillingService
         return ['expected' => $expected, 'actual' => $actual, 'difference' => $actual - $expected, 'cash_sales' => $cash];
     }
 
+    /** Rekap shift untuk layar closing kasir (angka tunai sama dengan rumus closeShift). */
+    public function shiftSummary(Shift $s): array {
+        $pays = $s->payments()->get(['order_id', 'amount_paid', 'payment_method']);
+        $cash = (float) $pays->where('payment_method', 'cash')->sum('amount_paid');
+        $card = (float) $pays->where('payment_method', 'card')->sum('amount_paid');
+        return [
+            'start_cash' => (float) $s->start_cash, 'cash_sales' => $cash, 'card_sales' => $card,
+            'total_sales' => $cash + $card, 'refunds' => (float) -$pays->where('amount_paid', '<', 0)->sum('amount_paid'),
+            'transactions' => $pays->where('amount_paid', '>', 0)->pluck('order_id')->unique()->count(),
+            'expected_cash' => (float) $s->start_cash + $cash,
+            'open_bills' => Order::where('shift_id', $s->id)->whereIn('status', ['unpaid', 'split'])->count(),
+        ];
+    }
+
     public function recalc(Order $o): Order {
         $o->load('items');
         $sub = $o->items->sum(fn ($i) => $i->quantity * $i->price);
